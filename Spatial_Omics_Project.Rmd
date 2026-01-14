@@ -1,0 +1,150 @@
+---
+title: "Spatial_Omics_Project"
+author: "Grace Xu"
+date: "2026-01-12"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+#Load packages 
+library(Seurat)
+library(SeuratData)
+library(ggplot2)
+library(patchwork)
+library(dplyr)
+library(harmony)
+```
+
+```{r}
+#load in data as seurat objects
+
+##uninjured
+uninjured <- Load10X_Spatial(data.dir = "GSM8097056")
+
+##injured 
+injured_3h <- Load10X_Spatial(data.dir = "GSM8097060")
+```
+        
+```{r}
+# QC plots of raw data - uninjured 
+
+## Total counts per spot
+plot1 <- VlnPlot(uninjured, features = "nCount_Spatial", pt.size = 0.1) + NoLegend()
+plot2 <- SpatialFeaturePlot(uninjured, features = "nCount_Spatial") + theme(legend.position = "right")
+wrap_plots(plot1, plot2)
+
+## Number of genes per spot
+plot3 <- VlnPlot(uninjured, features = "nFeature_Spatial", pt.size = 0.1) + NoLegend()
+plot4 <- SpatialFeaturePlot(uninjured, features = "nFeature_Spatial") + theme(legend.position = "right")
+wrap_plots(plot3, plot4)
+```
+```{r}
+# QC plots of raw data - injured 
+plot1i <- VlnPlot(injured_3h, features = "nCount_Spatial", pt.size = 0.1) + NoLegend()
+plot2i <- SpatialFeaturePlot(injured_3h, features = "nCount_Spatial") + theme(legend.position = "right")
+wrap_plots(plot1i, plot2i)
+
+## Number of genes per spot
+plot3i <- VlnPlot(injured_3h, features = "nFeature_Spatial", pt.size = 0.1) + NoLegend()
+plot4i <- SpatialFeaturePlot(injured_3h, features = "nFeature_Spatial") + theme(legend.position = "right")
+wrap_plots(plot3i, plot4i)
+```
+
+```{r}
+#normalize data via SCTransform 
+uninjured <- SCTransform(uninjured, assay = "Spatial", verbose = FALSE)
+injured_3h <- SCTransform(injured_3h, assay = "Spatial", verbose = FALSE)
+```
+
+```{r}
+#run k means to physically separate the slices - uninjured
+
+uninjured_coords <- GetTissueCoordinates(uninjured)
+head(uninjured_coords)
+
+kmeans_res <- kmeans(
+  x = uninjured_coords[, c("x", "y")],
+  centers = 4
+)
+
+uninjured$slice_id <- factor(kmeans_res$cluster)
+
+SpatialDimPlot(
+  uninjured,
+  group.by = "slice_id",
+  label = TRUE
+)
+```
+
+
+```{r}
+#run k means to physically separate the slices - injured
+
+injured_coords <- GetTissueCoordinates(injured_3h)
+head(injured_coords)
+
+kmeans_res <- kmeans(
+  x = injured_coords[, c("x", "y")],
+  centers = 4
+)
+
+injured_3h$slice_id <- factor(kmeans_res$cluster)
+
+SpatialDimPlot(
+  injured_3h,
+  group.by = "slice_id",
+  label = TRUE
+)
+```
+```{r}
+#subset slices that we will use 
+uninjured_use <- subset(uninjured, slice_id == 1)
+injured_use   <- subset(injured_3h, slice_id == 4)
+```
+
+```{r}
+#merge samples together into 1 seurat object
+slices.merge <- merge(uninjured_use, injured_use)
+
+#perform joint dimension reduction & clustering 
+DefaultAssay(slices.merge) <- "SCT"
+VariableFeatures(slices.merge) <- c(VariableFeatures(uninjured_use), VariableFeatures(injured_use))
+
+slices.merge <- RunPCA(slices.merge, verbose = FALSE)
+slices.merge <- FindNeighbors(slices.merge, dims = 1:30)
+slices.merge <- FindClusters(slices.merge, resolution = 0.5, verbose = FALSE)
+slices.merge <- RunUMAP(slices.merge, dims = 1:30)
+```
+
+```{r}
+#visualize UMAP
+DimPlot(slices.merge, reduction = "umap", group.by = c("ident", "slice_id"))
+SpatialDimPlot(slices.merge, pt.size.factor = 4) 
+```
+
+```{r}
+#attempt at finding cluster markers
+#slices.merge <- PrepSCTFindMarkers(slices.merge)
+##cluster 0
+cluster0_markers <- FindMarkers(slices.merge, ident.1 = 0, min.pct = 0.25)
+head(cluster0_markers, n = 5)
+```
+
+```{r}
+FeaturePlot(
+  slices.merge,
+  features = c("Snap25"),
+  reduction = "umap")
+```
+
+
+```{r}
+slices.merge
+```
+
+```{r}
+```
